@@ -600,6 +600,13 @@ class StateTests(Sandbox):
         legacy = set(CANONICAL_NAMES)
         placeholder = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
         rendered: dict[str, str] = {}
+        # Omarchy resolves these semantic roles even for a palette without
+        # explicit selection_foreground and selection_background entries.
+        resolved_colors = {
+            **CANONICAL_COLORS,
+            "selection_foreground": CANONICAL_COLORS["bright_foreground"],
+            "selection_background": CANONICAL_COLORS["selection"],
+        }
 
         def substitute(match: re.Match[str]) -> str:
             expression = match.group(1).strip()
@@ -615,8 +622,8 @@ class StateTests(Sandbox):
                 _, reference, fallback = parts
                 self.assertNotIn(reference, legacy)
                 self.assertNotIn(fallback, legacy)
-                self.assertIn(fallback, CANONICAL_COLORS)
-                return CANONICAL_COLORS.get(reference, CANONICAL_COLORS[fallback])
+                self.assertIn(fallback, resolved_colors)
+                return resolved_colors.get(reference, resolved_colors[fallback])
             self.assertEqual(
                 len(parts), 1, f"test renderer needs explicit coverage for {expression}"
             )
@@ -627,8 +634,8 @@ class StateTests(Sandbox):
                     token, suffix = token[: -len(candidate)], candidate
                     break
             self.assertNotIn(token, legacy)
-            self.assertIn(token, CANONICAL_COLORS)
-            value = CANONICAL_COLORS[token]
+            self.assertIn(token, resolved_colors)
+            value = resolved_colors[token]
             if suffix == "_strip":
                 return value.removeprefix("#")
             if suffix == "_rgb":
@@ -743,15 +750,17 @@ class StateTests(Sandbox):
             "fish_color_error": "{{ red }}",
             "fish_color_param": "{{ foreground }}",
             "fish_color_comment": "{{ muted }}",
-            "fish_color_selection": "{{ bright_foreground }}",
-            "fish_color_search_match": "{{ bright_foreground }}",
+            "fish_color_selection": "{{ selection_foreground }}",
+            "fish_color_search_match": "{{ selection_foreground }}",
             "fish_color_operator": "{{ cyan }}",
             "fish_color_escape": "{{ magenta }}",
             "fish_color_autosuggestion": "{{ muted }}",
             "fish_pager_color_prefix": "{{ blue }}",
             "fish_pager_color_completion": "{{ foreground }}",
             "fish_pager_color_description": "{{ muted }}",
-            "fish_pager_color_selected_background": "{{ bright_foreground }}",
+            "fish_pager_color_selected_prefix": "{{ selection_foreground }}",
+            "fish_pager_color_selected_completion": "{{ selection_foreground }}",
+            "fish_pager_color_selected_description": "{{ selection_foreground }}",
         }
         for variable, color in expected.items():
             with self.subTest(variable=variable):
@@ -774,7 +783,16 @@ class StateTests(Sandbox):
                 for item in template.splitlines()
                 if item.startswith(f"set -g {variable} ")
             )
-            self.assertIn("--background={{ selection }}", line)
+            self.assertIn("--background={{ selection_background }}", line)
+        self.assertIn(
+            'set -g fish_pager_color_selected_background "--background={{ selection_background }}"',
+            template.splitlines(),
+        )
+        self.assertIn(
+            'set -g fish_pager_color_selected_prefix "{{ selection_foreground }}" --bold',
+            template.splitlines(),
+        )
+
     def test_superfile_template_covers_the_complete_v1_6_theme_contract(self):
         template = (
             Path(__file__).parents[1] / "assets/templates/thpm-superfile.toml.tpl"
